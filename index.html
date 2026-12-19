@@ -93,17 +93,16 @@
     }
 
     window.addEventListener('error', (e) => {
-      setStatus(`JS Error: ${e.message}`, true);
+      setStatus('JS Error: ' + e.message, true);
     });
 
     async function loadCozFile(url) {
       const res = await fetch(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status} loading ${url}`);
+      if (!res.ok) throw new Error('HTTP ' + res.status + ' loading ' + url);
       const buf = await res.arrayBuffer();
       const view = new DataView(buf);
       const bytes = new Uint8Array(buf);
 
-      // Check if file starts with "data" text or ZIP magic bytes PK\x03\x04
       if (view.getUint32(0, true) !== 0x04034b50) {
         const rawText = new TextDecoder('utf-8').decode(bytes);
         const start = rawText.indexOf('data');
@@ -145,7 +144,7 @@
         const decompressedBuf = await new Response(ds.readable).arrayBuffer();
         rawBytes = new Uint8Array(decompressedBuf);
       } else {
-        throw new Error(`Unsupported ZIP compression: ${compressionMethod}`);
+        throw new Error('Unsupported ZIP compression: ' + compressionMethod);
       }
 
       const text = new TextDecoder('utf-8').decode(rawBytes).trim();
@@ -172,21 +171,25 @@
 
     function evalKeyframes(keys, time) {
       if (!keys || keys.length === 0) return 0;
-      if (time <= keys[0].time) return keys[0].value;
-      if (time >= keys[keys.length - 1].time) return keys[keys.length - 1].value;
+      const first = keys.at(0);
+      const last = keys.at(-1);
+      if (time <= first.time) return first.value;
+      if (time >= last.time) return last.value;
 
       for (let i = 0; i < keys.length - 1; i++) {
-        const k0 = keys[i];
-        const k1 = keys[i + 1];
+        const k0 = keys.at(i);
+        const k1 = keys.at(i + 1);
         if (time >= k0.time && time <= k1.time) {
           const span = Math.max(k1.time - k0.time, 1e-6);
           const rawT = (time - k0.time) / span;
-          const [x1, y1, x2, y2] = k0.bezier || [0.33, 0, 0.67, 1];
-          const eased = cubicBezier(x1, y1, x2, y2, rawT);
+          const b = k0.bezier;
+          const eased = b
+            ? cubicBezier(b.at(0), b.at(1), b.at(2), b.at(3), rawT)
+            : cubicBezier(0.33, 0, 0.67, 1, rawT);
           return k0.value + (k1.value - k0.value) * eased;
         }
       }
-      return keys[keys.length - 1].value;
+      return last.value;
     }
 
     function createProgram(gl, vsSource, fsSource) {
@@ -211,8 +214,8 @@
 
     async function init() {
       const scene = await loadCozFile('./flashlight_coe.coz');
-      const layer = scene.layers[0];
-      const renderPass = layer.render[0];
+      const layer = scene.layers.at(0);
+      const renderPass = layer.render.at(0);
 
       const canvas = document.getElementById('torchCanvas');
       const dpr = Math.min(window.devicePixelRatio || 1, 3);
@@ -229,12 +232,12 @@
       const program = createProgram(gl, renderPass.vs, renderPass.fs);
       gl.useProgram(program);
 
-      const quad = new Float32Array([
+      const quad = Float32Array.of(
         -1, -1, 0, 1,
          1, -1, 1, 1,
         -1,  1, 0, 0,
-         1,  1, 1, 0,
-      ]);
+         1,  1, 1, 0
+      );
       const vbo = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
       gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
@@ -265,9 +268,9 @@
       for (const u of renderPass.uniforms) {
         locations[u.uniformName] = gl.getUniformLocation(program, u.uniformName);
         if (u.type === 'float') state[u.uniformName] = u.value;
-        else if (u.type === 'Vec2') state[u.uniformName] = [u.x, u.y];
-        else if (u.type === 'Vec3') state[u.uniformName] = [u.x, u.y, u.z];
-        else if (u.type === 'Vec4') state[u.uniformName] = [u.x, u.y, u.z, u.w];
+        else if (u.type === 'Vec2') state[u.uniformName] = Float32Array.of(u.x, u.y);
+        else if (u.type === 'Vec3') state[u.uniformName] = Float32Array.of(u.x, u.y, u.z);
+        else if (u.type === 'Vec4') state[u.uniformName] = Float32Array.of(u.x, u.y, u.z, u.w);
       }
 
       const animators = {};
@@ -283,10 +286,10 @@
           if (line.type === 'float' && line.animKeys.value) {
             state[uName] = evalKeyframes(line.animKeys.value, progress);
           } else if (line.type === 'Vec3') {
-            const cur = state[uName] ? [...state[uName]] :;
-            if (line.animKeys.x) cur[0] = evalKeyframes(line.animKeys.x, progress);
-            if (line.animKeys.y) cur[1] = evalKeyframes(line.animKeys.y, progress);
-            if (line.animKeys.z) cur[2] = evalKeyframes(line.animKeys.z, progress);
+            const cur = state[uName] ? Float32Array.from(state[uName]) : new Float32Array(3);
+            if (line.animKeys.x) cur.set([evalKeyframes(line.animKeys.x, progress)], 0);
+            if (line.animKeys.y) cur.set([evalKeyframes(line.animKeys.y, progress)], 1);
+            if (line.animKeys.z) cur.set([evalKeyframes(line.animKeys.z, progress)], 2);
             state[uName] = cur;
           }
         }
@@ -298,20 +301,20 @@
       const hVal = document.getElementById('hVal');
 
       const baseDensity = (canvas.width / 1080) * 3.0;
-      setStatus(`Loaded ${scene.name} (${canvas.width}x${canvas.height}px)`);
+      setStatus('Loaded ' + scene.name + ' (' + canvas.width + 'x' + canvas.height + 'px)');
 
       function render(now) {
         const vProgress = parseFloat(vSlider.value);
-        const hProgress = parseFloat(hSlider.value);
-        vVal.textContent = vProgress.toFixed(2);
+const hProgress = parseFloat(hSlider.value);
+vVal.textContent = vProgress.toFixed(2);
 hVal.textContent = hProgress.toFixed(2);
 applyAnimator('horizontal', hProgress);
 applyAnimator('vertical', vProgress);
 const densityRatio = baseDensity / 3.0;
-state.u_resolution = [canvas.width, canvas.height];
+state.u_resolution = Float32Array.of(canvas.width, canvas.height);
 state.u_density = baseDensity;
 state.u_time = (now * 0.001) % 100.0;
-state.uFlashPos = [0, -325 * densityRatio];
+state.uFlashPos = Float32Array.of(0, -325 * densityRatio);
 gl.viewport(0, 0, canvas.width, canvas.height);
 gl.clearColor(0, 0, 0, 0);
 gl.clear(gl.COLOR_BUFFER_BIT);
@@ -320,9 +323,9 @@ const loc = locations[u.uniformName];
 const val = state[u.uniformName];
 if (!loc || val === undefined) continue;
 if (u.type === 'float') gl.uniform1f(loc, val);
-else if (u.type === 'Vec2') gl.uniform2f(loc, val[0], val[1]);
-else if (u.type === 'Vec3') gl.uniform3f(loc, val[0], val[1], val[2]);
-else if (u.type === 'Vec4') gl.uniform4f(loc, val[0], val[1], val[2], val[3]);
+else if (u.type === 'Vec2') gl.uniform2fv(loc, val);
+else if (u.type === 'Vec3') gl.uniform3fv(loc, val);
+else if (u.type === 'Vec4') gl.uniform4fv(loc, val);
 }
 gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 requestAnimationFrame(render);
@@ -346,5 +349,5 @@ requestAnimationFrame(render);
 }
 init().catch((err) => {
 console.error(err);
-setStatus(Error: ${err.message}, true);
+setStatus('Error: ' + err.message, true);
 });
