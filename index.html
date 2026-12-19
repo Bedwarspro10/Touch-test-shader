@@ -87,12 +87,12 @@
   <script>
     const statusEl = document.getElementById('status');
 
-    function setStatus(msg, isError = false) {
+    function setStatus(msg, isError) {
       statusEl.textContent = msg;
       statusEl.className = isError ? 'error' : '';
     }
 
-    window.addEventListener('error', (e) => {
+    window.addEventListener('error', function(e) {
       setStatus('JS Error: ' + e.message, true);
     });
 
@@ -155,10 +155,12 @@
     function cubicBezier(x1, y1, x2, y2, t) {
       if (t <= 0) return 0;
       if (t >= 1) return 1;
-      const sampleX = (u) =>
-        3 * (1 - u) * (1 - u) * u * x1 + 3 * (1 - u) * u * u * x2 + u * u * u;
-      const sampleY = (u) =>
-        3 * (1 - u) * (1 - u) * u * y1 + 3 * (1 - u) * u * u * y2 + u * u * u;
+      const sampleX = function(u) {
+        return 3 * (1 - u) * (1 - u) * u * x1 + 3 * (1 - u) * u * u * x2 + u * u * u;
+      };
+      const sampleY = function(u) {
+        return 3 * (1 - u) * (1 - u) * u * y1 + 3 * (1 - u) * u * u * y2 + u * u * u;
+      };
 
       let low = 0, high = 1, u = t;
       for (let i = 0; i < 16; i++) {
@@ -193,7 +195,7 @@
     }
 
     function createProgram(gl, vsSource, fsSource) {
-      const compile = (type, src) => {
+      function compile(type, src) {
         const shader = gl.createShader(type);
         gl.shaderSource(shader, src.trim());
         gl.compileShader(shader);
@@ -201,7 +203,7 @@
           throw new Error(gl.getShaderInfoLog(shader));
         }
         return shader;
-      };
+      }
       const prog = gl.createProgram();
       gl.attachShader(prog, compile(gl.VERTEX_SHADER, vsSource));
       gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fsSource));
@@ -287,9 +289,9 @@
             state[uName] = evalKeyframes(line.animKeys.value, progress);
           } else if (line.type === 'Vec3') {
             const cur = state[uName] ? Float32Array.from(state[uName]) : new Float32Array(3);
-            if (line.animKeys.x) cur.set([evalKeyframes(line.animKeys.x, progress)], 0);
-            if (line.animKeys.y) cur.set([evalKeyframes(line.animKeys.y, progress)], 1);
-            if (line.animKeys.z) cur.set([evalKeyframes(line.animKeys.z, progress)], 2);
+            if (line.animKeys.x) cur.set(Float32Array.of(evalKeyframes(line.animKeys.x, progress)), 0);
+            if (line.animKeys.y) cur.set(Float32Array.of(evalKeyframes(line.animKeys.y, progress)), 1);
+            if (line.animKeys.z) cur.set(Float32Array.of(evalKeyframes(line.animKeys.z, progress)), 2);
             state[uName] = cur;
           }
         }
@@ -301,10 +303,10 @@
       const hVal = document.getElementById('hVal');
 
       const baseDensity = (canvas.width / 1080) * 3.0;
-      setStatus('Loaded ' + scene.name + ' (' + canvas.width + 'x' + canvas.height + 'px)');
+      setStatus('Loaded ' + scene.name + ' (' + canvas.width + 'x' + canvas.height + 'px)', false);
 
       function render(now) {
-        const vProgress = parseFloat(vSlider.value);
+const vProgress = parseFloat(vSlider.value);
 const hProgress = parseFloat(hSlider.value);
 vVal.textContent = vProgress.toFixed(2);
 hVal.textContent = hProgress.toFixed(2);
@@ -332,11 +334,11 @@ requestAnimationFrame(render);
 }
 const widget = document.getElementById('widget');
 let dragging = false;
-widget.addEventListener('pointerdown', (e) => {
+widget.addEventListener('pointerdown', function(e) {
 dragging = true;
 widget.setPointerCapture(e.pointerId);
 });
-widget.addEventListener('pointermove', (e) => {
+widget.addEventListener('pointermove', function(e) {
 if (!dragging) return;
 const rect = widget.getBoundingClientRect();
 const normX = Math.min(Math.max((e.clientX - rect.left) / rect.width, 0), 1);
@@ -344,10 +346,12 @@ const normY = 1 - Math.min(Math.max((e.clientY - rect.top) / rect.height, 0), 1)
 hSlider.value = normX;
 vSlider.value = normY;
 });
-widget.addEventListener('pointerup', () => (dragging = false));
+widget.addEventListener('pointerup', function() {
+dragging = false;
+});
 requestAnimationFrame(render);
 }
-init().catch((err) => {
+init().catch(function(err) {
 console.error(err);
 setStatus('Error: ' + err.message, true);
 });
