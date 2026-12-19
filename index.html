@@ -64,23 +64,14 @@
               w.close();
               outBytes = new Uint8Array(await new Response(ds.readable).arrayBuffer());
             } else {
-              throw new Error('Unsupported compression: ' + method);
+              throw new Error('Unsupported compression ' + method + ' on ' + entryName);
             }
 
-            // Try direct JSON first, otherwise strip whitespace and decode Base64
-            const txt = dec.decode(outBytes).replace(/\0/g, '').trim();
-            if (txt.startsWith('{')) {
-              return JSON.parse(txt);
-            }
+            let txt = dec.decode(outBytes).replace(/\0/g, '').trim();
+            if (txt.startsWith('CO')) txt = txt.slice(2);
+            if (txt.startsWith('{')) return JSON.parse(txt);
             const cleanB64 = txt.replace(/[^A-Za-z0-9+/=]/g, '');
-            if (cleanB64.length > 0) {
-              try {
-                return JSON.parse(atob(cleanB64));
-              } catch (e) {
-                throw new Error('Preview (' + outBytes.length + 'B): ' + txt.slice(0, 60));
-              }
-            }
-            throw new Error('Empty data entry (' + outBytes.length + 'B)');
+            return JSON.parse(atob(cleanB64));
           }
           pos += 46 + nameLen + extraLen + commentLen;
         } else {
