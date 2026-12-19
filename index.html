@@ -35,40 +35,46 @@
       const buf = await res.arrayBuffer();
       const view = new DataView(buf);
       const bytes = new Uint8Array(buf);
-      if (view.getUint32(0, true) !== 0x04034b50) {
-        const raw = new TextDecoder().decode(bytes);
-        const s = raw.indexOf('data'), e = raw.lastIndexOf('PK');
-        if (s !== -1 && e !== -1) return JSON.parse(atob(raw.slice(s + 4, e).trim()));
-        throw new Error('Invalid .coz header');
-      }
-      const method = view.getUint16(8, true);
-      const cSize = view.getUint32(18, true);
-      const nameLen = view.getUint16(26, true);
-      const extraLen = view.getUint16(28, true);
-      const start = 30 + nameLen + extraLen;
-      let payload;
-      if (cSize > 0) {
-        payload = bytes.subarray(start, start + cSize);
-      } else {
-        let end = start;
-        while (end < bytes.length - 4) {
-          const sig = view.getUint32(end, true);
-          if (sig === 0x02014b50 || sig === 0x04034b50) break;
-          end++;
+
+      let rawBytes = bytes;
+      if (view.getUint32(0, true) === 0x04034b50) {
+        const method = view.getUint16(8, true);
+        const cSize = view.getUint32(18, true);
+        const nameLen = view.getUint16(26, true);
+        const extraLen = view.getUint16(28, true);
+        const start = 30 + nameLen + extraLen;
+        let payload;
+        if (cSize > 0) {
+          payload = bytes.subarray(start, start + cSize);
+        } else {
+          let end = start;
+          while (end < bytes.length - 4) {
+            const sig = view.getUint32(end, true);
+            if (sig === 0x02014b50 || sig === 0x04034b50) break;
+            end++;
+          }
+          payload = bytes.subarray(start, end);
         }
-        payload = bytes.subarray(start, end);
+        if (method === 0) {
+          rawBytes = payload;
+        } else if (method === 8) {
+          const ds = new DecompressionStream('deflate-raw');
+          const w = ds.writable.getWriter();
+          w.write(payload);
+          w.close();
+          rawBytes = new Uint8Array(await new Response(ds.readable).arrayBuffer());
+        } else {
+          throw new Error('Unsupported compression: ' + method);
+        }
       }
-      let outBytes;
-      if (method === 0) outBytes = payload;
-      else if (method === 8) {
-        const ds = new DecompressionStream('deflate-raw');
-        const w = ds.writable.getWriter();
-        w.write(payload);
-        w.close();
-        outBytes = new Uint8Array(await new Response(ds.readable).arrayBuffer());
-      } else throw new Error('Unsupported compression: ' + method);
-      const txt = new TextDecoder().decode(outBytes).trim();
-      return JSON.parse(txt.startsWith('{') ? txt : atob(txt));
+
+      const txt = new TextDecoder('utf-8').decode(rawBytes).replace(/\0/g, '').trim();
+      const jsonStart = txt.indexOf('{');
+      const jsonEnd = txt.lastIndexOf('}');
+      if (jsonStart !== -1 && jsonEnd > jsonStart) {
+        return JSON.parse(txt.slice(jsonStart, jsonEnd + 1));
+      }
+      throw new Error('No JSON object found inside .coz file');
     }
     function bezier(x1, y1, x2, y2, t) {
       if (t <= 0) return 0;
