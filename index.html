@@ -37,9 +37,7 @@
       const bytes = new Uint8Array(buf);
       const dec = new TextDecoder('utf-8');
 
-      // Scan all ZIP entries via Central Directory (0x02014b50) to find "data"
       let pos = 0;
-      const foundNames = [];
       while (pos <= bytes.length - 46) {
         if (view.getUint32(pos, true) === 0x02014b50) {
           const method = view.getUint16(pos + 10, true);
@@ -49,9 +47,8 @@
           const commentLen = view.getUint16(pos + 32, true);
           const localOffset = view.getUint32(pos + 42, true);
           const entryName = dec.decode(bytes.subarray(pos + 46, pos + 46 + nameLen));
-          foundNames.push(entryName);
 
-          if (entryName === 'data' || entryName.endsWith('/data') || entryName.endsWith('.json')) {
+          if (entryName === 'data' || entryName.endsWith('/data')) {
             const lNameLen = view.getUint16(localOffset + 26, true);
             const lExtraLen = view.getUint16(localOffset + 28, true);
             const dataStart = localOffset + 30 + lNameLen + lExtraLen;
@@ -67,21 +64,30 @@
               w.close();
               outBytes = new Uint8Array(await new Response(ds.readable).arrayBuffer());
             } else {
-              throw new Error('Unsupported compression ' + method + ' on ' + entryName);
+              throw new Error('Unsupported compression: ' + method);
             }
 
+            // Try direct JSON first, otherwise strip whitespace and decode Base64
             const txt = dec.decode(outBytes).replace(/\0/g, '').trim();
-            const s = txt.indexOf('{');
-            const e = txt.lastIndexOf('}');
-            if (s !== -1 && e > s) return JSON.parse(txt.slice(s, e + 1));
+            if (txt.startsWith('{')) {
+              return JSON.parse(txt);
+            }
+            const cleanB64 = txt.replace(/[^A-Za-z0-9+/=]/g, '');
+            if (cleanB64.length > 0) {
+              try {
+                return JSON.parse(atob(cleanB64));
+              } catch (e) {
+                throw new Error('Preview (' + outBytes.length + 'B): ' + txt.slice(0, 60));
+              }
+            }
+            throw new Error('Empty data entry (' + outBytes.length + 'B)');
           }
           pos += 46 + nameLen + extraLen + commentLen;
         } else {
           pos++;
         }
       }
-
-      throw new Error('Entries in .coz: [' + foundNames.join(', ') + ']');
+      throw new Error('data entry not found in .coz');
     }
     function bezier(x1, y1, x2, y2, t) {
       if (t <= 0) return 0;
